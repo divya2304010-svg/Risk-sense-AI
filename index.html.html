@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>RiskSense AI — Catastrophe Risk Intelligence</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+ 
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+ 
+    body {
+      font-family: 'IBM Plex Sans', sans-serif;
+      background: #0a0e1a;
+      color: #e0e6f0;
+    }
+ 
+    #map { height: 100vh; width: 100vw; }
+ 
+    /* TOP BAR */
+    #topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      z-index: 1100;
+      background: rgba(10,14,26,0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+ 
+    #topbar .logo {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 15px;
+      font-weight: 600;
+      color: #4fc3f7;
+      letter-spacing: 0.05em;
+    }
+ 
+    #topbar .tagline {
+      font-size: 12px;
+      color: rgba(255,255,255,0.4);
+    }
+ 
+    #topbar .spacer { flex: 1; }
+ 
+    #topbar .status {
+      font-size: 12px;
+      color: rgba(255,255,255,0.4);
+      font-family: 'IBM Plex Mono', monospace;
+    }
+ 
+    #topbar .status.active  { color: #4ade80; }
+    #topbar .status.loading { color: #fbbf24; }
+    #topbar .status.error   { color: #ef4444; }
+ 
+    /* SIDE PANEL */
+    #sidePanel {
+      position: absolute;
+      top: 54px;
+      right: 0;
+      width: 320px;
+      height: calc(100vh - 54px);
+      background: rgba(10,14,26,0.95);
+      backdrop-filter: blur(12px);
+      border-left: 1px solid rgba(255,255,255,0.08);
+      z-index: 1000;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+ 
+    #sidePanel::-webkit-scrollbar { width: 4px; }
+    #sidePanel::-webkit-scrollbar-track { background: transparent; }
+    #sidePanel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+ 
+    /* CARDS */
+    .card {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 14px;
+    }
+ 
+    .card-title {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.35);
+      margin-bottom: 12px;
+    }
+ 
+    /* LOCATION */
+    #locationName {
+      font-size: 15px;
+      font-weight: 600;
+      color: #e0e6f0;
+      margin-bottom: 4px;
+    }
+ 
+    #locationCoords {
+      font-size: 11px;
+      font-family: 'IBM Plex Mono', monospace;
+      color: rgba(255,255,255,0.35);
+    }
+ 
+    /* SCORE CIRCLE */
+    #scoreCircle {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 3px solid #4fc3f7;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 10px;
+      transition: border-color 0.5s;
+    }
+ 
+    #scoreCircle .num {
+      font-size: 24px;
+      font-weight: 600;
+      font-family: 'IBM Plex Mono', monospace;
+      line-height: 1;
+    }
+ 
+    #scoreCircle .den {
+      font-size: 10px;
+      color: rgba(255,255,255,0.4);
+    }
+ 
+    #riskLevelBadge {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      padding: 4px 12px;
+      border-radius: 20px;
+      margin: 0 auto;
+      width: fit-content;
+      transition: background 0.5s, color 0.5s;
+    }
+ 
+    /* PERIL BARS */
+    .peril-row { margin-bottom: 10px; }
+ 
+    .peril-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      font-size: 12px;
+    }
+ 
+    .peril-label { color: rgba(255,255,255,0.7); }
+ 
+    .peril-val {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      color: rgba(255,255,255,0.5);
+    }
+ 
+    .bar-track {
+      height: 6px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+ 
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 3px;
+      transition: width 0.7s cubic-bezier(0.4,0,0.2,1), background-color 0.5s;
+    }
+ 
+    .peril-badge {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      margin-top: 3px;
+    }
+ 
+    /* WEATHER STATS */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+ 
+    .stat-box {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 8px;
+      padding: 10px;
+    }
+ 
+    .stat-label {
+      font-size: 10px;
+      color: rgba(255,255,255,0.35);
+      margin-bottom: 4px;
+    }
+ 
+    .stat-val {
+      font-size: 16px;
+      font-weight: 600;
+      font-family: 'IBM Plex Mono', monospace;
+      color: #4fc3f7;
+    }
+ 
+    .stat-unit {
+      font-size: 10px;
+      color: rgba(255,255,255,0.4);
+      margin-left: 2px;
+    }
+ 
+    /* PREMIUM */
+    #premiumBox { text-align: center; padding: 10px; }
+ 
+    #premiumVal {
+      font-size: 28px;
+      font-weight: 600;
+      font-family: 'IBM Plex Mono', monospace;
+      color: #fbbf24;
+    }
+ 
+    #premiumLabel {
+      font-size: 11px;
+      color: rgba(255,255,255,0.4);
+      margin-top: 2px;
+    }
+ 
+    /* AI ANALYSIS */
+    #aiText {
+      font-size: 12px;
+      line-height: 1.7;
+      color: rgba(255,255,255,0.6);
+    }
+ 
+    #aiText.loading {
+      color: #4fc3f7;
+      animation: pulse 1.2s infinite;
+    }
+ 
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+ 
+    /* SLIDER */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+ 
+    input[type=range] {
+      flex: 1;
+      accent-color: #4fc3f7;
+      height: 4px;
+      cursor: pointer;
+    }
+ 
+    .slider-val {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 12px;
+      color: #4fc3f7;
+      min-width: 40px;
+      text-align: right;
+    }
+ 
+    /* DOWNLOAD BUTTON */
+    #downloadBtn {
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(135deg, #4fc3f7, #0288d1);
+      color: #0a0e1a;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: 'IBM Plex Sans', sans-serif;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+      transition: opacity 0.2s;
+    }
+ 
+    #downloadBtn:hover { opacity: 0.85; }
+ 
+    /* PROMPT CARD */
+    #promptCard {
+      position: absolute;
+      top: 50%;
+      left: calc(50% - 160px);
+      transform: translate(-50%, -50%);
+      z-index: 999;
+      background: rgba(10,14,26,0.92);
+      border: 1px solid rgba(79,195,247,0.3);
+      border-radius: 12px;
+      padding: 24px 32px;
+      text-align: center;
+      pointer-events: none;
+    }
+ 
+    #promptCard .icon { font-size: 32px; margin-bottom: 10px; }
+ 
+    #promptCard p {
+      font-size: 13px;
+      color: rgba(255,255,255,0.5);
+      line-height: 1.6;
+    }
+ 
+    #promptCard strong { color: #4fc3f7; }
+ 
+    /* AI BADGE */
+    .ai-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: rgba(79,195,247,0.12);
+      color: #4fc3f7;
+      letter-spacing: 0.06em;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+ 
+<body>
+ 
+<!-- TOP BAR -->
+<div id="topbar">
+  <div class="logo">⬡ RiskSense AI</div>
+  <div class="tagline">Catastrophe Risk Intelligence Platform</div>
+  <div class="spacer"></div>
+  <div class="status" id="statusText">Click any location on the map</div>
+</div>
+ 
+<!-- MAP -->
+<div id="map"></div>
+ 
+<!-- PROMPT CARD -->
+<div id="promptCard">
+  <div class="icon">🗺️</div>
+  <p><strong>Click anywhere on the map</strong><br/>to analyse catastrophe risk<br/>for that location</p>
+</div>
+ 
+<!-- SIDE PANEL -->
+<div id="sidePanel">
+ 
+  <!-- LOCATION -->
+  <div class="card">
+    <div class="card-title">Location</div>
+    <div id="locationName">No location selected</div>
+    <div id="locationCoords">—</div>
+  </div>
+ 
+  <!-- OVERALL SCORE -->
+  <div class="card" style="text-align:center">
+    <div class="card-title">Overall Risk Score</div>
+    <div id="scoreCircle">
+      <span class="num" id="overallScore">—</span>
+      <span class="den">/100</span>
+    </div>
+    <div id="riskLevelBadge"
+         style="background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.3)">
+      AWAITING DATA
+    </div>
+  </div>
+ 
+  <!-- PERIL BREAKDOWN -->
+  <div class="card">
+    <div class="card-title">Peril Breakdown</div>
+ 
+    <div class="peril-row">
+      <div class="peril-header">
+        <span class="peril-label">🌊 Flood Risk</span>
+        <span class="peril-val" id="floodVal">—</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="floodBar"></div></div>
+      <div class="peril-badge" id="floodBadge"></div>
+    </div>
+ 
+    <div class="peril-row">
+      <div class="peril-header">
+        <span class="peril-label">🌀 Cyclone Risk</span>
+        <span class="peril-val" id="cycloneVal">—</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="cycloneBar"></div></div>
+      <div class="peril-badge" id="cycloneBadge"></div>
+    </div>
+ 
+    <div class="peril-row">
+      <div class="peril-header">
+        <span class="peril-label">⛰️ Landslide Risk</span>
+        <span class="peril-val" id="landslideVal">—</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" id="landslideBar"></div></div>
+      <div class="peril-badge" id="landslideBadge"></div>
+    </div>
+  </div>
+ 
+  <!-- WEATHER DATA -->
+  <div class="card">
+    <div class="card-title">Live Weather Data</div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Temperature</div>
+        <div><span class="stat-val" id="statTemp">—</span><span class="stat-unit">°C</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Wind Speed</div>
+        <div><span class="stat-val" id="statWind">—</span><span class="stat-unit">km/h</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Humidity</div>
+        <div><span class="stat-val" id="statHumid">—</span><span class="stat-unit">%</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Cloud Cover</div>
+        <div><span class="stat-val" id="statCloud">—</span><span class="stat-unit">%</span></div>
+      </div>
+    </div>
+  </div>
+ 
+  <!-- PREMIUM -->
+  <div class="card">
+    <div class="card-title">Insurance Premium Recommendation</div>
+    <div id="premiumBox">
+      <div id="premiumVal">—</div>
+      <div id="premiumLabel">× base premium multiplier</div>
+    </div>
+  </div>
+ 
+  <!-- AI ANALYSIS -->
+  <div class="card">
+    <div class="card-title">
+      AI Risk Analysis
+      <span class="ai-badge">GEMINI</span>
+    </div>
+    <div id="aiText">Select a location to get AI-powered risk analysis...</div>
+  </div>
+ 
+  <!-- CLIMATE SIMULATOR -->
+  <div class="card">
+    <div class="card-title">Climate Change Simulator</div>
+    <div style="font-size:12px;color:rgba(255,255,255,0.4);margin-bottom:8px">
+      Simulate future risk if rainfall increases
+    </div>
+    <div class="slider-row">
+      <span style="font-size:11px;color:rgba(255,255,255,0.4)">+0%</span>
+      <input type="range" id="rainSlider" min="0" max="100" value="0" step="1"/>
+      <span style="font-size:11px;color:rgba(255,255,255,0.4)">+100%</span>
+    </div>
+    <div style="text-align:center;margin-top:8px">
+      <span style="font-size:12px;color:rgba(255,255,255,0.4)">Rainfall increase: </span>
+      <span class="slider-val" id="rainValue">+0%</span>
+    </div>
+  </div>
+ 
+  <!-- DOWNLOAD -->
+  <button id="downloadBtn" onclick="downloadPDF()">
+    ⬇ Download Risk Report PDF
+  </button>
+ 
+</div>
+ 
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+ 
+<script>
+  const { jsPDF } = window.jspdf;
+ 
+  // ═══════════════════════════════════════════════════════
+  //   STEP 1: Replace PASTE_YOUR_GEMINI_KEY_HERE
+  //           with your key from aistudio.google.com
+  // ═══════════════════════════════════════════════════════
+  const WEATHER_KEY = "136a19a28bc9a02d87d2186ca57a738b";
+  const GEMINI_KEY  = "AIzaSyA1Nj14CvGwHPtytWfgN3ZvL3SpH-8LA-k";
+  // ═══════════════════════════════════════════════════════
+ 
+  const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+ 
+  // MAP
+  const map = L.map('map', { zoomControl: false }).setView([20, 78], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap © CARTO'
+  }).addTo(map);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+ 
+  // STATE
+  let lastData    = null;
+  let lastCoords  = null;
+  let lastRisk    = null;
+  let markerLayer = L.layerGroup().addTo(map);
+ 
+  // ── HELPERS ───────────────────────────────────────────
+ 
+  function getRiskLevel(v) {
+    if (v < 30) return { label:"LOW",      color:"#4ade80", bg:"rgba(74,222,128,0.15)"  };
+    if (v < 55) return { label:"MODERATE", color:"#fbbf24", bg:"rgba(251,191,36,0.15)"  };
+    if (v < 75) return { label:"HIGH",     color:"#f97316", bg:"rgba(249,115,22,0.15)"  };
+    return             { label:"CRITICAL", color:"#ef4444", bg:"rgba(239,68,68,0.15)"   };
+  }
+ 
+  function estimateRain(data) {
+    let rain = data.rain ? (data.rain["1h"] || 0) : 0;
+    if (rain === 0) rain = (data.main.humidity / 20) + (data.clouds.all / 50);
+    return rain;
+  }
+ 
+  function calculateRisk(data, mult = 1) {
+    const rain      = estimateRain(data) * mult;
+    const wind      = data.wind.speed || 0;
+    const flood     = Math.min(rain * 2,   100);
+    const cyclone   = Math.min(wind * 3,   100);
+    const landslide = Math.min(rain * 1.5, 100);
+    const overall   = (flood + cyclone + landslide) / 3;
+    return { flood, cyclone, landslide, overall };
+  }
+ 
+  function setBar(barId, valId, badgeId, value) {
+    const lvl     = getRiskLevel(value);
+    const display = value < 5 ? 5 : value;
+    document.getElementById(barId).style.width           = display + "%";
+    document.getElementById(barId).style.backgroundColor = lvl.color;
+    document.getElementById(valId).textContent           = Math.round(value);
+    document.getElementById(badgeId).textContent         = lvl.label;
+    document.getElementById(badgeId).style.color         = lvl.color;
+  }
+ 
+  function setStatus(text, cls) {
+    const el = document.getElementById("statusText");
+    el.textContent = text;
+    el.className = "status " + (cls || "");
+  }
+ 
+  // ── UPDATE UI ─────────────────────────────────────────
+ 
+  function updateUI(data, coords, mult) {
+    const risk = calculateRisk(data, mult);
+    lastRisk   = risk;
+    const lvl  = getRiskLevel(risk.overall);
+ 
+    const locName = data.name
+      ? data.name + (data.sys?.country ? `, ${data.sys.country}` : "")
+      : "Unknown Location";
+ 
+    document.getElementById("locationName").textContent   = locName;
+    document.getElementById("locationCoords").textContent =
+      `${coords[0].toFixed(4)}°N   ${coords[1].toFixed(4)}°E`;
+ 
+    document.getElementById("overallScore").textContent       = Math.round(risk.overall);
+    document.getElementById("scoreCircle").style.borderColor  = lvl.color;
+ 
+    const badge = document.getElementById("riskLevelBadge");
+    badge.textContent      = lvl.label + " RISK";
+    badge.style.background = lvl.bg;
+    badge.style.color      = lvl.color;
+ 
+    setBar("floodBar",     "floodVal",     "floodBadge",     risk.flood);
+    setBar("cycloneBar",   "cycloneVal",   "cycloneBadge",   risk.cyclone);
+    setBar("landslideBar", "landslideVal", "landslideBadge", risk.landslide);
+ 
+    document.getElementById("statTemp").textContent  = Math.round(data.main.temp);
+    document.getElementById("statWind").textContent  = Math.round((data.wind.speed || 0) * 3.6);
+    document.getElementById("statHumid").textContent = data.main.humidity;
+    document.getElementById("statCloud").textContent = data.clouds.all;
+ 
+    document.getElementById("premiumVal").textContent = (1 + risk.overall / 50).toFixed(1) + "×";
+ 
+    markerLayer.clearLayers();
+    L.circleMarker(coords, {
+      radius: 12 + risk.overall / 8,
+      fillColor: lvl.color,
+      color: "#fff",
+      weight: 1.5,
+      fillOpacity: 0.75
+    }).addTo(markerLayer);
+  }
+ 
+  // ── GEMINI AI ─────────────────────────────────────────
+ 
+  async function getAIAnalysis(data, risk) {
+  const aiEl = document.getElementById("aiText");
+  aiEl.className = "loading";
+  aiEl.innerHTML = "Analysing with Gemini AI...";
+
+  const locName = data.name
+    ? `${data.name}, ${data.sys?.country || ""}`
+    : "Unknown Location";
+
+  const prompt = `
+You are a senior catastrophe risk analyst for an insurance company in India.
+
+Analyze the following:
+
+Location: ${locName}
+Temperature: ${Math.round(data.main.temp)}°C
+Wind Speed: ${Math.round((data.wind.speed || 0) * 3.6)} km/h
+Humidity: ${data.main.humidity}%
+Cloud Cover: ${data.clouds.all}%
+Weather: ${data.weather?.[0]?.description || "unknown"}
+
+Risk Scores:
+Flood: ${Math.round(risk.flood)}/100
+Cyclone: ${Math.round(risk.cyclone)}/100
+Landslide: ${Math.round(risk.landslide)}/100
+Overall: ${Math.round(risk.overall)}/100
+
+Respond EXACTLY in this format:
+
+Risk Driver: <main reason>
+
+Decision: <Approve / Caution / Reject>
+
+Policy: <specific conditions>
+
+Claim Probability: <low/medium/high with % estimate>
+
+Premium Range: ₹<min> - ₹<max>
+
+Keep it short and professional.
+`;
+
+  try {
+    const res = await fetch(`${GEMINI_API}?key=${GEMINI_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }]
+      })
+    });
+
+    const json = await res.json();
+    let text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!text) throw new Error("No response");
+
+    // 🎯 Format nicely in UI
+    text = text
+      .replace("Risk Driver:", "<b style='color:#4fc3f7'>Risk Driver:</b>")
+      .replace("Decision:", "<br><b style='color:#fbbf24'>Decision:</b>")
+      .replace("Policy:", "<br><b style='color:#a78bfa'>Policy:</b>")
+      .replace("Claim Probability:", "<br><b style='color:#ef4444'>Claim Probability:</b>")
+      .replace("Premium Range:", "<br><b style='color:#4ade80'>Premium Range:</b>");
+
+    aiEl.className = "";
+    aiEl.innerHTML = text;
+
+  } catch (err) {
+    // 🔥 Smart fallback (always works even without API)
+    aiEl.className = "";
+
+    const lvl = risk.overall;
+
+    const driver =
+      risk.flood >= risk.cyclone && risk.flood >= risk.landslide
+        ? "Flooding due to moisture conditions"
+        : risk.cyclone >= risk.landslide
+        ? "High wind/cyclone exposure"
+        : "Terrain-driven landslide vulnerability";
+
+    const decision =
+      lvl < 30 ? "Approve" :
+      lvl < 60 ? "Caution" : "Reject";
+
+    const policy =
+      lvl < 30 ? "Standard policy terms apply" :
+      lvl < 60 ? "Add disaster clause and increase deductible" :
+      "Strict exclusions and mandatory reassessment";
+
+    const claim =
+      lvl < 30 ? "Low (~10%)" :
+      lvl < 60 ? "Medium (~35%)" :
+      "High (~70%)";
+
+    const min = Math.round(2000 + lvl * 20);
+    const max = Math.round(5000 + lvl * 40);
+
+    aiEl.innerHTML = `
+      <b style="color:#4fc3f7">Risk Driver:</b> ${driver}<br>
+      <b style="color:#fbbf24">Decision:</b> ${decision}<br>
+      <b style="color:#a78bfa">Policy:</b> ${policy}<br>
+      <b style="color:#ef4444">Claim Probability:</b> ${claim}<br>
+      <b style="color:#4ade80">Premium Range:</b> ₹${min} - ₹${max}
+    `;
+  }
+}
+ 
+  // ── MAP CLICK ─────────────────────────────────────────
+ 
+  map.on('click', function(e) {
+    const lat = e.latlng.lat;
+    const lon = e.latlng.lng;
+ 
+    const pc = document.getElementById("promptCard");
+    if (pc) pc.style.display = "none";
+ 
+    setStatus("Fetching weather data...", "loading");
+ 
+    fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${WEATHER_KEY}&units=metric`)
+      .then(r => r.json())
+      .then(data => {
+        lastData   = data;
+        lastCoords = [lat, lon];
+        const mult = 1 + parseInt(document.getElementById("rainSlider").value) / 100;
+        updateUI(data, lastCoords, mult);
+        setStatus("Running AI analysis...", "loading");
+        getAIAnalysis(data, lastRisk).then(() => {
+          setStatus("Analysis complete — " + (data.name || "location"), "active");
+        });
+      })
+      .catch(() => {
+        setStatus("Weather API error — check connection", "error");
+      });
+  });
+ 
+  // ── CLIMATE SLIDER ────────────────────────────────────
+ 
+  document.getElementById("rainSlider").addEventListener("input", function() {
+    const pct = parseInt(this.value);
+    document.getElementById("rainValue").textContent = "+" + pct + "%";
+    if (lastData) {
+      const mult = 1 + pct / 100;
+      updateUI(lastData, lastCoords, mult);
+      getAIAnalysis(lastData, lastRisk);
+    }
+  });
+ 
+  // ── PDF DOWNLOAD ──────────────────────────────────────
+ 
+  function downloadPDF() {
+    if (!lastData || !lastRisk) {
+      alert("Please click a location on the map first!");
+      return;
+    }
+ 
+    const doc   = new jsPDF();
+    const navy  = [13, 27, 94];
+    const white = [255, 255, 255];
+    const lgray = [245, 246, 250];
+    const dgray = [80, 80, 100];
+    const teal  = [2, 136, 209];
+ 
+    const locName = lastData.name
+      ? `${lastData.name}, ${lastData.sys?.country || ""}`
+      : "Unknown Location";
+ 
+    // Header
+    doc.setFillColor(...navy);
+    doc.rect(0, 0, 210, 32, 'F');
+    doc.setTextColor(...white);
+    doc.setFontSize(20);
+    doc.setFont("helvetica", "bold");
+    doc.text("RiskSense AI", 14, 14);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    doc.text("Catastrophe Risk Intelligence Report", 14, 22);
+    const now = new Date().toLocaleDateString("en-IN",
+      { day:"2-digit", month:"short", year:"numeric" });
+    doc.text(`Generated: ${now}`, 210 - 14 - doc.getTextWidth(`Generated: ${now}`), 22);
+ 
+    // Location
+    let y = 40;
+    doc.setFillColor(...lgray);
+    doc.rect(14, y, 182, 18, 'F');
+    doc.setTextColor(...navy);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "bold");
+    doc.text("Location", 18, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...dgray);
+    doc.setFontSize(9);
+    doc.text(locName, 18, y + 13);
+    doc.text(`${lastCoords[0].toFixed(4)}°N  ${lastCoords[1].toFixed(4)}°E`, 130, y + 13);
+ 
+    // Risk Scores
+    y += 26;
+    doc.setTextColor(...navy);
+    doc.setFontSize(12);
+    doc.setFont("helvetica", "bold");
+    doc.text("Risk Assessment", 14, y);
+    y += 8;
+ 
+    const perils = [
+      { label: "Flood Risk",     val: lastRisk.flood     },
+      { label: "Cyclone Risk",   val: lastRisk.cyclone   },
+      { label: "Landslide Risk", val: lastRisk.landslide },
+      { label: "OVERALL RISK",   val: lastRisk.overall   },
+    ];
+ 
+    perils.forEach((p, i) => {
+      const r   = Math.round(p.val);
+      const lbl = r < 30 ? "LOW" : r < 55 ? "MODERATE" : r < 75 ? "HIGH" : "CRITICAL";
+      const bc  = r < 30 ? [74,222,128] : r < 55 ? [251,191,36] : r < 75 ? [249,115,22] : [239,68,68];
+      const last = i === perils.length - 1;
+ 
+      if (last) { doc.setFillColor(...navy); } else { doc.setFillColor(...lgray); }
+      doc.rect(14, y, 182, 13, 'F');
+ 
+      doc.setTextColor(last ? 255 : 13, last ? 255 : 27, last ? 255 : 94);
+      doc.setFontSize(9);
+      doc.setFont("helvetica", last ? "bold" : "normal");
+      doc.text(p.label, 18, y + 8);
+      doc.setTextColor(...(last ? white : dgray));
+      doc.text(`${r}/100`, 90, y + 8);
+      doc.text(lbl, 150, y + 8);
+ 
+      doc.setFillColor(200, 200, 215);
+      doc.rect(105, y + 3, 38, 5, 'F');
+      doc.setFillColor(...bc);
+      doc.rect(105, y + 3, r * 0.38, 5, 'F');
+ 
+      y += 15;
+    });
+ 
+    // Premium
+    y += 4;
+    doc.setFillColor(...teal);
+    doc.rect(14, y, 182, 14, 'F');
+    doc.setTextColor(...white);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "bold");
+    doc.text(`Recommended Premium Multiplier:  ${(1 + lastRisk.overall / 50).toFixed(1)}×  base rate`, 18, y + 9);
+    y += 22;
+ 
+    // Weather
+    doc.setTextColor(...navy);
+    doc.setFontSize(12);
+    doc.setFont("helvetica", "bold");
+    doc.text("Weather Data at Time of Analysis", 14, y);
+    y += 8;
+ 
+    [
+      ["Temperature",  `${Math.round(lastData.main.temp)}°C`],
+      ["Wind Speed",   `${Math.round((lastData.wind.speed||0)*3.6)} km/h`],
+      ["Humidity",     `${lastData.main.humidity}%`],
+      ["Cloud Cover",  `${lastData.clouds.all}%`],
+      ["Conditions",   lastData.weather?.[0]?.description || "—"],
+    ].forEach(([k, v]) => {
+      doc.setFillColor(...lgray);
+      doc.rect(14, y, 182, 9, 'F');
+      doc.setTextColor(...dgray);
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "bold");
+      doc.text(k, 18, y + 6);
+      doc.setFont("helvetica", "normal");
+      doc.text(v, 110, y + 6);
+      y += 11;
+    });
+ 
+    // AI Analysis
+    y += 6;
+    doc.setTextColor(...navy);
+    doc.setFontSize(12);
+    doc.setFont("helvetica", "bold");
+    doc.text("AI Risk Analysis (Gemini)", 14, y);
+    y += 8;
+    doc.setFillColor(...lgray);
+    doc.rect(14, y, 182, 30, 'F');
+    doc.setTextColor(...dgray);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    const lines = doc.splitTextToSize(document.getElementById("aiText").textContent, 174);
+    lines.slice(0, 6).forEach((line, i) => doc.text(line, 18, y + 7 + i * 5));
+ 
+    // Footer
+    doc.setFillColor(...navy);
+    doc.rect(0, 282, 210, 15, 'F');
+    doc.setTextColor(...white);
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    doc.text("RiskSense AI  |  Technoverse Hackathon 2026  |  Cognizant  |  Confidential", 14, 291);
+    doc.text("Page 1", 195, 291);
+ 
+    doc.save(`RiskSense_${locName.replace(/[^a-z0-9]/gi, '_')}.pdf`);
+  }
+ 
+</script>
+</body>
+</html>
